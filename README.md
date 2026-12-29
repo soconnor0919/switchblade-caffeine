@@ -1,5 +1,56 @@
 # Caffeine for Switchblade
 
+Keep your Mac and display awake for a set time or until you stop the session. Type `caf half an hour` in [Switchblade](https://anoma.ly/switchblade/), then select **Caffeinate for 30 Minutes**. Search for `caf` again to see the time remaining or extend the timer.
+
+## Install from source
+
+These steps target **Apple silicon Macs running macOS 15 or later**. Install Switchblade in `/Applications` and open it once. You’ll also need Python 3, [Homebrew](https://brew.sh/) and the Xcode Command Line Tools. If `xcode-select -p` fails, run `xcode-select --install` and finish the installation before continuing.
+
+### 1. Get the source and build tools
+
+Run these commands in Terminal. The second checkout provides the Switchblade plugin SDK. You only need to build Caffeine.
+
+```sh
+git clone https://github.com/soconnor0919/switchblade-caffeine.git
+cd switchblade-caffeine
+brew install lld
+mkdir -p build/.blood
+git clone --depth 1 --branch v0.1.9 https://github.com/anomalyco/switchblade.git build/.blood/sdk
+```
+
+Install [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25) if you don’t already have it. The installer’s `--no-default` option preserves your existing default compiler.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.sh -o build/install-blood.sh
+sh build/install-blood.sh --version 0.0.25 --no-default
+```
+
+### 2. Build and install
+
+Run this block in the `switchblade-caffeine` directory. The environment settings apply to the current terminal session.
+
+```sh
+export SB_SDK="$PWD/build/.blood/sdk"
+export SWITCHBLADE_BLOOD="$HOME/.blood/toolchains/v0.0.25/blood"
+export PATH="$(dirname "$SWITCHBLADE_BLOOD"):$(brew --prefix lld)/bin:$PATH"
+make check && make install
+```
+
+The installer builds and installs the native helper, macOS action handler and WebAssembly plugin together. It registers the action handler and places the extension in `~/.config/switchblade/extensions/caffeine/`. A previous installation is backed up under `~/.config/switchblade/backups/`.
+
+### 3. Verify the installation
+
+Reopen the launcher and type `caf`. You should see **Toggle Caffeine** and the current status. To check the installation from Terminal without starting a session, run
+
+```sh
+/Applications/Switchblade.app/Contents/MacOS/switchblade ext validate "$HOME/.config/switchblade/extensions/caffeine"
+"$HOME/.config/switchblade/extensions/caffeine/caffeine" status
+```
+
+If `wasm-ld` or the Blood standard library can’t be found, rerun the three `export` lines in step 2 and check `wasm-ld --version` and `blood --version`.
+
+## Usage
+
 Search for **caf** on macOS. **Toggle Caffeine** starts an indefinite session or ends the current one. Press **Tab** on that command to enter a duration instead. Try `30m`, `1h 20m`, `half an hour` or `for the next twenty-five minutes`.
 
 | Search | Results |
@@ -22,13 +73,11 @@ For an inline action, select the matching row before pressing Return. Switchblad
 
 Time rounds up to the next minute and updates while the results stay open. The timer accepts 1 second through 365 days. Closing Switchblade leaves the session running. Explicit sleep, closing the lid and low battery can still put the Mac to sleep. Only this extension’s assertions are affected. Switchblade’s built-in Keep Awake is independent.
 
-## Install or remove
+## Update or uninstall
 
-From a Git checkout, follow the [build instructions](#build-and-test) and run `make install`. This builds the native helper, macOS action handler and WebAssembly plugin before installing them together.
+To update, stop the current session, run `git pull --ff-only` from the checkout and repeat step 2. If you used the old nine-command version, reassign its shortcuts to **Toggle Caffeine**.
 
-The Apple silicon archive includes a locally signed development build for macOS 15 or newer. From the extracted directory run `python3 install.py` with Switchblade installed in Applications. The installer verifies the binaries and module, pairs the action handler with this installation, and saves the previous pack under `~/.config/switchblade/backups/`. Reopen the launcher. Reassign any shortcuts from the old nine-command version to **Toggle Caffeine**.
-
-To remove, run **Decaffeinate** first or use `~/.config/switchblade/extensions/caffeine/caffeine stop`. Delete the folder `~/.config/switchblade/extensions/caffeine/` and reopen the launcher.
+To uninstall, run **Decaffeinate** or use `~/.config/switchblade/extensions/caffeine/caffeine stop`. Delete the folder `~/.config/switchblade/extensions/caffeine/` and reopen the launcher.
 
 ## How it works
 
@@ -40,17 +89,13 @@ During a session the owner listens on `127.0.0.1:48671` for read-only status req
 
 Selected actions use a per-install macOS URL scheme registered to **Caffeine Actions.app** inside the pack. It accepts only the five Caffeine operations and passes arguments directly to the native executable. The scheme is unique to this installation. Like other macOS URL handlers, it can be invoked by other local apps that know its name.
 
-## Build and test
-
-Use Blood 0.0.25, Xcode command line tools, Python 3, a native wasm-ld and the [Switchblade SDK checkout](https://github.com/anomalyco/switchblade). Set `SB_SDK` to that checkout and put wasm-ld on PATH. The default SDK directory is `~/Projects/switchblade`. Switchblade itself must be installed in `/Applications`.
-
-```sh
-export SB_SDK="$HOME/Projects/switchblade"
-make check
-make install
-```
+## Development
 
 - `make check` builds both components and runs Blood, simulated sleep control and manifest tests. It also runs `make check-wasm` to verify the actual compiled plugin’s previews and actions in the Switchblade interpreter without opening a window.
 - `make check-ui` opens an isolated Switchblade dev panel. It routes actions to a test helper with IOKit disabled and tests search results, state changes and live updates on a separate port.
 - `make install` builds and installs locally.
 - `make archive` writes `build/Switchblade-Caffeine.zip`.
+
+## License
+
+[MIT](LICENSE)
