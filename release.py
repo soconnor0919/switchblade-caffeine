@@ -23,11 +23,14 @@ def manifest(tag, checksum):
 
     # Switchblade can run an argv command on Return but has no install hook.
     # Keep the staging slug separate so failed updates leave live search intact.
-    def command(action, title, subtitle, keyword, keywords, icon):
-        duration = ', "{duration}"' if action == "toggle" else ""
+    def command(name, title, subtitle, keyword, keywords, icon, *, duration=None):
+        # A first-use search can match a static command, but Switchblade only
+        # passes typed arguments after Tab. Presets supply a literal duration.
+        action = "toggle" if duration else name
+        argument = f', "{duration}"' if duration else ""
         return f"""
 [[commands]]
-name = "{action}"
+name = "{name}"
 title = "{title}"
 subtitle = "{subtitle}"
 keyword = "{keyword}"
@@ -35,7 +38,7 @@ keywords = {json.dumps(keywords)}
 icon = "{icon}"
 mode = "compact"
 argv = ["/usr/bin/ruby", "--disable-gems", "-e", '''
-{script}''', "{RELEASES}/{tag}/{ARCHIVE}", "{checksum}", "{action}"{duration}]
+{script}''', "{RELEASES}/{tag}/{ARCHIVE}", "{checksum}", "{action}"{argument}]
 """
 
     header = f"""schema = 1
@@ -50,22 +53,30 @@ exec = true
 sensitive = true
 """
     toggle = command("toggle", "Toggle Caffeine", "Tab for duration · Downloads helper on first use",
-                     "caf", ["coffee", "stay awake", "caffeinate"], "sun.max.fill")
+                     "caf", ["coffee", "stay awake", "caffeinate"], "sun.max.fill", duration="{duration}")
     status = command("status", "Check Caffeine Status", "Check without changing sleep settings",
                      "caffeine status", ["caf", "check"], "clock.badge.checkmark")
     stop = command("stop", "Decaffeinate", "Allow idle sleep",
                    "decaf", ["stop caffeine", "allow sleep"], "moon.zzz.fill")
+    # Search fuzzy-matches titles. Spell out numbers so "3m" doesn't match
+    # "30 Minutes", and keep the exact shorthand visible in the subtitle.
+    timers = "".join(
+        command(f"timer-{short}", f"Caffeinate for {label}", f"{short} · Downloads helper on first use",
+                short, [], "clock", duration=short)
+        for short, label in [("15m", "Fifteen Minutes"), ("30m", "Thirty Minutes"),
+                             ("1h", "One Hour"), ("2h", "Two Hours")]
+    )
     return header + toggle + """
 [[commands.arguments]]
 name = "duration"
 placeholder = "30m, 1h 20m, or half an hour"
 optional = true
-""" + status + stop
+""" + status + stop + timers
 
 
 def build(tag):
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
-        raise SystemExit("Specify a tag, e.g. make release-assets TAG=v0.1.0")
+        raise SystemExit("Specify a tag, e.g. make release-assets TAG=v0.1.2")
     OUT.mkdir(parents=True, exist_ok=True)
     archive = OUT / ARCHIVE
     with tempfile.TemporaryDirectory() as temp:

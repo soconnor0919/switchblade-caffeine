@@ -46,7 +46,7 @@ def check(home):
     local = home / "download.zip"
     source = (release.OUT / "switchblade.toml").read_text()
     checksum = hashlib.sha256(archive.read_bytes()).hexdigest()
-    assert source.count(f'", "{checksum}", "') == 3
+    assert source.count(f'", "{checksum}", "') == 7
     assert 'name = "setup"' not in source
     assert 'name = "duration"' in source and 'optional = true' in source
     assert (install.ROOT / "setup.rb").read_text() in source
@@ -64,7 +64,11 @@ def check(home):
         args[3] = script.replace('"=https"', '"=file"')
         assert args[4].startswith(release.RELEASES + "/") and args[4].endswith("/" + release.ARCHIVE)
         args[4] = local.as_uri()
-        assert args[6] == action
+        if action.startswith("timer-"):
+            assert args[6:] == ["toggle", action.split("-", 1)[1]]
+            assert duration is None
+        else:
+            assert args[6] == action
         if fail_registration:
             args[3] = args[3].replace(install.LS, "/usr/bin/false")
         if action == "toggle":
@@ -117,6 +121,11 @@ def check(home):
             ("toggle", "hf hr", "30 minutes"),
             ("status", None, "30 minutes"),
             ("toggle", "bad input", "Try 30m"),
+            ("stop", None, "Caffeine off"),
+            ("timer-30m", None, "30 minutes"),
+            ("timer-15m", None, "15 minutes"),
+            ("timer-1h", None, "1 hour"),
+            ("timer-2h", None, "2 hours"),
             ("stop", None, "Caffeine off"),
         ]:
             stage(simulated.parent)

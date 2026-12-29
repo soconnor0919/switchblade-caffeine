@@ -1,6 +1,6 @@
 # Caffeine for Switchblade
 
-Keep your Mac and display awake for a set time or until you stop the session. Type `caf half an hour` in [Switchblade](https://anoma.ly/switchblade/), then select **Caffeinate for 30 Minutes**. Search for `caf` again to see the time remaining or extend the timer.
+Keep your Mac and display awake for a set time or until you stop the session. Type `caf 30m` in [Switchblade](https://anoma.ly/switchblade/), then press Return on the 30-minute timer. Search for `caf` again to see the time remaining or extend the timer.
 
 ## Install from GitHub
 
@@ -10,13 +10,14 @@ Requires an Apple silicon Mac running macOS 15 or later with [Switchblade](https
 switchblade ext install github:soconnor0919/switchblade-caffeine
 ```
 
-Approve the Terminal prompt, then type `caf` in Switchblade. Your first command downloads the Mac helper and runs immediately after installation.
+Approve the Terminal prompt. Type `caf 30m` in Switchblade and press Return on the 30-minute timer. That first command downloads the Mac helper and starts the timer automatically.
 
-- **Start without a timer** — press Return on **Toggle Caffeine**.
-- **Start a timer** — press Tab on **Toggle Caffeine**, type `30m` or `half an hour`, then press Return.
+- **First-use timers** — type `caf 15m`, `caf 30m`, `caf 1h` or `caf 2h` and press Return. Check the displayed duration because Switchblade can suggest partial matches.
+- **Other durations on first use** — type `caf`, press Tab on **Toggle Caffeine**, enter a duration like `45m` or `an hour and a half`, then press Return.
+- **Start without a timer** — type `caf` and press Return on **Toggle Caffeine**.
 - **Check without starting a session** — search `caf status` and choose **Check Caffeine Status**.
 
-The next time you open the launcher, you’ll see live status, presets and inline results for queries like `caf 30m`. For a timer on the very first use, use Tab as described above.
+From the next launch, live status and the full duration parser are available directly in search. Try `caf 45m` or `caf half an hour`.
 
 If Terminal says `command not found: switchblade`, run `export PATH="/Applications/Switchblade.app/Contents/MacOS:$PATH"` and repeat the command in the same window.
 
@@ -121,7 +122,7 @@ Selected actions use a per-install macOS URL scheme registered to **Caffeine Act
 - `make check-ui` opens an isolated Switchblade dev panel. It routes actions to a test helper with IOKit disabled and tests search results, state changes and live updates on a separate port.
 - `make install` builds and installs locally.
 - `make archive` writes `build/Switchblade-Caffeine.zip`.
-- `make release-assets TAG=v0.1.1` prepares and tests `build/release/switchblade.toml` and `build/release/Caffeine-macos-arm64.zip` locally. Use the intended release tag. Publish both files together on the matching GitHub release. The manifest pins the archive URL and checksum.
+- `make release-assets TAG=v0.1.2` prepares and tests `build/release/switchblade.toml` and `build/release/Caffeine-macos-arm64.zip` locally. Use the intended release tag. Publish both files together on the matching GitHub release. The manifest pins the archive URL and checksum.
 
 ## License
 
