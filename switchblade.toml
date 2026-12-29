@@ -1,0 +1,33 @@
+schema = 2
+abi = 1
+slug = "caffeine"
+title = "Caffeine"
+icon = "sun.max.fill"
+tint = "amber"
+wasm = "plugin.wasm"
+
+[capabilities]
+exec = true
+http = ["http://127.0.0.1:48671"]
+open = ["sbcaf-00000000000000000000000000000000://"]
+notify = true
+sensitive = true
+
+[[commands]]
+name = "search"
+title = "Caffeine"
+mode = "inline"
+keywords = ["caf", "decaf", "awake"]
+
+[[commands]]
+name = "toggle"
+title = "Toggle Caffeine"
+subtitle = "Tab to set a duration"
+keywords = ["caf", "coffee", "stay awake"]
+mode = "compact"
+argv = ["~/.config/switchblade/extensions/caffeine/caffeine", "toggle", "{duration}"]
+
+[[commands.arguments]]
+name = "duration"
+placeholder = "30m, 1h 20m, or half an hour"
+optional = true

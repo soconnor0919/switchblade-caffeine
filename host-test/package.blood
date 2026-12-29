@@ -1,0 +1,5 @@
+Package {
+    name: "probe"
+    caps: [.Fs]
+    deps: [Dep { name: "plugin" }, Dep { name: "plugin.host" }]
+}

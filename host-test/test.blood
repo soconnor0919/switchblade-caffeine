@@ -1,0 +1,47 @@
+namespace probe
+
+// Exercise the released guest with Switchblade's interpreter and fuel limits.
+// Drive the HTTP completions locally, without a launcher window or sleep assertion.
+test "search preview and native action agree" {
+    provide { std.sys.Host, plugin.host.Entropy.Deterministic } {
+        let bytes = std.sys.Fs.read("plugin.wasm")?
+        let scheme = "sbcaf-00000000000000000000000000000000://"
+        let grants = plugin.Grants { http: ["http://127.0.0.1:48671"], open_schemes: [scheme.clone()] }
+        let ctx = plugin.InitContext {
+            trigger: .Inline { name: "search" },
+            plugin: plugin.Info { slug: "caffeine", version: "" },
+        }
+        let turn = plugin.host.TurnInput { now_ms: 1000, mono_ms: 500 }
+        let .Ok((inst, _)) = plugin.host.PluginInstance.spawn(bytes, grants, plugin.host.Config {},
+            plugin.host.PluginKv.new(), plugin.host.PluginKv.new(), ctx, turn) else { assert false; return }
+        for (query, label, target) in [
+            ("keep my mac awake for an hour and a half", "Caffeinate for 1h 30m", "timer?duration=5400s"),
+            ("1h05", "Caffeinate for 1h 5m", "timer?duration=3900s"),
+            ("add a couple of hours", "Extend by 2 Hours", "extend?duration=7200s"),
+            ("caf 1.25h", "Caffeinate for 1h 15m", "timer?duration=4500s"),
+            ("hf hr", "Caffeinate for 30 Minutes", "timer?duration=1800s"),
+            ("caf three quarters of an hour", "Caffeinate for 45 Minutes", "timer?duration=2700s"),
+            ("extend 1½ hrs", "Extend by 1h 30m", "extend?duration=5400s"),
+            ("caffeinate for the next twenty-five minutes", "Caffeinate for 25 Minutes", "timer?duration=1500s"),
+            ("extend caffeine by half a minute", "Extend by 30 Seconds", "extend?duration=30s"),
+        ] {
+            let .Ok(out) = inst.send_event(.Query { text: query.clone(), composing: false }, turn) else { assert false; return }
+            assert out.effects.len() > 0
+            let .HttpSend(req) = out.effects[out.effects.len()-1] else { assert false; return }
+            let response = plugin.HttpResponse { status: 200, body: std.bytes.of_str("timed 20m left") }
+            assert inst.send_event(.HttpDone { id: req.req_id, result: .Ok(response) }, turn) is .Ok
+            let .Ok(.Inline(view)) = inst.render_view(plugin.SLOT_MAIN, 1000) else { assert false; return }
+            assert view.items.len() == 1
+            assert view.items[0].title == label
+            let .Ok(result) = inst.send_event(.Action { id: view.items[0].actions[0].id.clone(), item_id: "custom" }, turn) else { assert false; return }
+            let .OpenUrl(url) = result.effects[0] else { assert false; return }
+            assert url == "$scheme$target"
+        }
+        for bad in ["calendar", "add", "caf 1h garbage", "extend -30m", "hf", "caf two minutes and"] {
+            let .Ok(out) = inst.send_event(.Query { text: bad.clone(), composing: false }, turn) else { assert false; return }
+            for e in out.effects { assert !(e is .HttpSend) }
+            let .Ok(.Inline(view)) = inst.render_view(plugin.SLOT_MAIN, 1000) else { assert false; return }
+            assert view.items.is_empty()
+        }
+    }
+}

@@ -1,0 +1,61 @@
+namespace caffeine
+
+priv extern service Mac {
+    fn run() = "caffeine_run"
+}
+
+pub fn main() {
+    provide { Mac } { Mac.run() }
+}
+
+@export("caffeine_duration")
+pub fn native_duration(bytes: [u8]) -> u64 {
+    if bytes.len() > 160 { return 0 }
+    duration_seconds(std.text.from_utf8_slice(bytes) ?? "")
+}
+
+// The native owner passes an absolute monotonic deadline in milliseconds.
+// 0 is off, 1 is indefinite. Values 2 and 3 are errors, never deadlines.
+@export("caffeine_transition")
+pub fn transition(action: u64, deadline: u64, now: u64, seconds: u64) -> u64 {
+    let current = if deadline == 1 || deadline > now { deadline } else { 0 }
+    if action == 0 { return current } // status
+    if action == 1 { return 1 }       // start
+    if action == 2 { return 0 }       // stop
+    if action == 5 { return if current == 0 { 1 } else { 0 } } // toggle
+    if action != 3 && action != 4 { return 2 }
+    if seconds == 0 || seconds > 31536000 { return 2 }
+    if action == 3 { return now + seconds * 1000 }
+    if current <= 1 { return 3 }
+    if current - now + seconds * 1000 > 31536000000 { return 2 }
+    current + seconds * 1000
+}
+
+test "unlimited, explicit stop, expiry and status" {
+    assert transition(0, 0, 10000, 0) == 0
+    assert transition(1, 0, 10000, 0) == 1
+    assert transition(0, 1, 10000, 0) == 1
+    assert transition(2, 1, 10000, 0) == 0
+    assert transition(0, 10000, 10000, 0) == 0
+}
+
+test "timers replace, extensions add exact time" {
+    assert transition(3, 1, 12345, 90) == 102345
+    assert transition(4, 102345, 12346, 30) == 132345
+    assert transition(3, 102345, 12346, 30) == 42346
+}
+
+test "never turn invalid timers into unlimited sessions" {
+    assert transition(3, 0, 9000, 0) == 2
+    assert transition(3, 0, 9000, 31536001) == 2
+    assert transition(4, 1, 9000, 30) == 3
+    assert transition(4, 8999, 9000, 30) == 3
+    assert transition(4, 10000, 9000, 31536000) == 2
+}
+
+
+test "toggle starts only from idle and stops either kind of session" {
+    assert transition(5, 0, 10000, 0) == 1
+    assert transition(5, 1, 10000, 0) == 0
+    assert transition(5, 10100, 10000, 0) == 0
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "caffeine_search"
+    caps: []
+    deps: [Dep { name: "plugin" }]
+}

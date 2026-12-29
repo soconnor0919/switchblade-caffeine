@@ -1,0 +1,214 @@
+namespace caffeine
+
+// The installer pairs the manifest and this URL with a local macOS handler.
+priv const BASE: str = "sbcaf-00000000000000000000000000000000://"
+priv const STATUS: str = "http://127.0.0.1:48671/status"
+
+pub struct State {
+    pub mode: str = ""
+    pub seconds: u64 = 0
+    pub session: str = ""
+    pub remaining: str = ""
+    pub watching: bool = false
+    pub pending: Option<plugin.ReqId> = .None
+}
+
+// Strip command words without enumerating every command/duration pairing.
+priv fn consume(mut input: str, word: str) -> bool {
+    if input == word { input = ""; return true }
+    if !input.starts_with("$word ") { return false }
+    input = std.text.trim(input[word.len()..input.len()]).clone()
+    true
+}
+
+priv fn parse(mut s: State, text: str) {
+    s.mode = ""
+    s.seconds = 0
+    if text.len() > 200 { return }
+    let q = std.text.lower(std.text.trim(text))
+    if q.len() < 2 { return }
+    if (q.len() >= 3 && "decaffeinate".starts_with(q)) || q == "stop caffeine" || q == "allow sleep" {
+        s.mode = "stop"
+        return
+    }
+    if q == "status caffeine" { s.mode = "status"; return }
+    if q.len() >= 3 && ("caffeinate".starts_with(q) || "caffeine".starts_with(q)) {
+        s.mode = "home"
+        return
+    }
+    if q == "add" || q == "add by" { return }
+    let extend = consume(mut q, "extend") || consume(mut q, "add")
+    let named = consume(mut q, "caf") || consume(mut q, "caffeine") || consume(mut q, "caffeinate")
+        || consume(mut q, "coffee") || consume(mut q, "stay awake") || consume(mut q, "keep awake")
+        || consume(mut q, "keep my mac awake")
+    if named && !extend {
+        if q.is_empty() { s.mode = "home"; return }
+        if q == "status" || q == "remaining" { s.mode = "status"; return }
+        if q == "off" || q == "stop" { s.mode = "stop"; return }
+        if q == "on" { s.mode = "start"; return }
+        extend = consume(mut q, "extend") || consume(mut q, "add")
+    }
+    if extend && (q.is_empty() || q == "by") { s.mode = "extend"; return }
+    if named && q == "for" { s.mode = "timer"; return }
+    // No request, executable row or partial interpretation for invalid input.
+    let seconds = duration_seconds(q)
+    if seconds == 0 { return }
+    s.seconds = seconds
+    s.mode = if extend { "extend" } else { "timer" }
+}
+
+priv fn duration_title(seconds: u64) -> str {
+    if seconds == 1 { return "1 Second" }
+    if seconds < 60 { return "$seconds Seconds" }
+    if seconds == 60 { return "1 Minute" }
+    if seconds < 3600 && seconds % 60 == 0 { return "${seconds / 60} Minutes" }
+    if seconds == 3600 { return "1 Hour" }
+    if seconds < 86400 && seconds % 3600 == 0 { return "${seconds / 3600} Hours" }
+    let parts: Vec<str> = []
+    let rest = seconds
+    for (size, suffix) in [(86400u64, "d"), (3600u64, "h"), (60u64, "m"), (1u64, "s")] {
+        let n = rest / size
+        if n > 0 { parts.push("$n$suffix") }
+        rest = rest % size
+    }
+    std.text.join(parts, " ")
+}
+
+priv fn fetch(mut s: State) needs { plugin.Http } {
+    if s.pending is .Some(id) { plugin.Http.cancel(id); s.pending = .None }
+    s.watching = false
+    s.session = "unknown"
+    s.remaining = ""
+    match try plugin.Http.get(STATUS, headers: [("X-Caffeine", "status")], timeout_ms: 750) {
+        .Ok(id) => s.pending = .Some(id),
+        .Err(_) => (),
+    }
+}
+
+pub fn on(mut s: State, ev: plugin.Event) needs { plugin.Http, plugin.Shell, plugin.Notify } {
+    match ev {
+        .Query { text, composing } => {
+            if s.pending is .Some(id) { plugin.Http.cancel(id); s.pending = .None }
+            s.mode = ""
+            if composing { return }
+            parse(mut s, text)
+            if s.mode != "" { fetch(mut s) }
+        }
+        .HttpDone { id, result } => {
+            if s.pending != .Some(id) { return }
+            s.pending = .None
+            s.watching = false
+            match result {
+                .Ok(r) => {
+                    s.session = "unknown"
+                    if r.status != 200 || r.body.len() > 160 { return }
+                    let value = std.text.from_utf8_lossy(r.body)
+                    if value == "unlimited" { s.session = "unlimited"; s.remaining = "Until stopped" }
+                    else if value.starts_with("timed ") { s.session = "timed"; s.remaining = value[6..value.len()].clone() }
+                    else if value == "off" { s.session = "off" }
+                }
+                // The native listener exists only for the lifetime of a session.
+                .Err(_) => { s.session = "off"; s.remaining = "" },
+            }
+            // Inline providers receive HTTP completions even while the query is
+            // stationary. Hold one read open until the next change or timeout.
+            if s.session == "timed" || s.session == "unlimited" {
+                if (try plugin.Http.get("http://127.0.0.1:48671/watch",
+                    headers: [("X-Caffeine", "status")], timeout_ms: 25000)) is .Ok(next) {
+                    s.pending = .Some(next)
+                    s.watching = true
+                }
+            }
+        }
+        .Action { id, item_id } => {
+            if id == "refresh" { fetch(mut s); return }
+            if id != "start" && id != "stop" && id != "timer" && id != "extend" && id != "status" { return }
+            let arg = if item_id == "custom" { "${s.seconds}s" }
+                else if item_id == "more" || item_id == "example" { "" } else { item_id.clone() }
+            let url = if id == "timer" || id == "extend" {
+                plugin.append_query_params("$BASE$id", [plugin.QueryParam { name: "duration", value: arg }])
+            } else { "$BASE$id" }
+            match try plugin.Shell.open(url) {
+                .Ok(_) => plugin.Shell.close(),
+                .Err(_) => plugin.Notify.toast("Could not open Caffeine"),
+            }
+        }
+        _ => (),
+    }
+}
+
+priv fn preset(time: str, label: str, extend: bool) -> plugin.ListItem {
+    let verb = if extend { "Extend by" } else { "Caffeinate for" }
+    let action = if extend { "extend" } else { "timer" }
+    let title = "$verb $label"
+    plugin.item(time, title, icon: if extend { "plus.circle.fill" } else { "clock" },
+        tint: if extend { "green" } else { "amber" },
+        actions: [plugin.action(action, title)])
+}
+
+priv fn stop() -> plugin.ListItem {
+    plugin.item("stop", "Decaffeinate", subtitle: "Allow idle sleep", icon: "moon.zzz.fill", tint: "purple",
+        actions: [plugin.action("stop", "Decaffeinate")])
+}
+
+pub fn draw(s: State) -> plugin.View {
+    if s.mode == "" || (!s.watching && s.pending is .Some) { return plugin.inline([]) }
+    let timed = s.session == "timed"
+    let active = timed || s.session == "unlimited"
+    let extend = s.mode == "extend"
+    let title = if active { "Caffeine Active" } else if s.session == "off" { "Caffeine Off" } else { "Check Caffeine Status" }
+    let status = plugin.item("status", title, subtitle: s.remaining.clone(), icon: "clock.badge.checkmark",
+        tint: if active { "green" } else { "teal" },
+        actions: [plugin.action("refresh", "Refresh"), plugin.action("status", "Show Exact Time")])
+    if s.mode == "status" || s.session == "unknown" { return plugin.inline([status]) }
+    if s.mode == "start" {
+        if active { return plugin.inline([status]) }
+        return plugin.inline([plugin.item("start", "Caffeinate", subtitle: "Until stopped", icon: "sun.max.fill",
+            tint: "amber", actions: [plugin.action("start", "Caffeinate")])])
+    }
+    if s.mode == "stop" {
+        if active { return plugin.inline([stop(), status]) }
+        return plugin.inline([status])
+    }
+    if extend && !timed {
+        if active { return plugin.inline([status, stop()]) }
+        return plugin.inline([status, preset("30m", "30 Minutes", false)])
+    }
+    if s.seconds > 0 {
+        let op = if extend { "extend" } else { "timer" }
+        let verb = if extend { "Extend by" } else { "Caffeinate for" }
+        let label = "$verb ${duration_title(s.seconds)}"
+        let info = if timed && !extend { "Replace the current timer" } else { s.remaining.clone() }
+        return plugin.inline([plugin.item("custom", label, subtitle: info, icon: "timer", tint: "amber",
+            actions: [plugin.action(op, label)])])
+    }
+    if active && s.mode != "timer" {
+        let items: Vec<plugin.ListItem> = []
+        if !extend { items.push(status); items.push(stop()) }
+        if timed {
+            items.push(preset("15m", "15 Minutes", true))
+            items.push(preset("30m", "30 Minutes", true))
+            items.push(plugin.item("more", "Extend by…", subtitle: "Enter a duration",
+                icon: "timer", completion: "extend ", actions: [plugin.action("extend", "Enter Duration")]))
+        } else {
+            items.push(preset("30m", "30 Minutes", false))
+            items.push(preset("1h", "1 Hour", false))
+            items.push(preset("2h", "2 Hours", false))
+        }
+        return plugin.inline(items)
+    }
+    let options: Vec<plugin.ListItem> = []
+    if s.mode == "home" {
+        options.push(plugin.item("start", "Caffeine Off", subtitle: "Start without a timer",
+            icon: "sun.max.fill", tint: "amber", actions: [plugin.action("start", "Caffeinate")]))
+    }
+    if s.mode == "timer" {
+        options.push(plugin.item("example", "Caffeinate for…", subtitle: "Type caf 20m or caf half an hour",
+            icon: "timer", completion: "caf ", actions: [plugin.action("timer", "Enter Duration")]))
+    }
+    options.push(preset("15m", "15 Minutes", false))
+    options.push(preset("30m", "30 Minutes", false))
+    options.push(preset("1h", "1 Hour", false))
+    options.push(preset("2h", "2 Hours", false))
+    plugin.inline(options)
+}
