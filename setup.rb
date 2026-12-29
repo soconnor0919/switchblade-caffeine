@@ -76,14 +76,20 @@ def install(config, url, checksum)
 end
 
 begin
+  url, checksum, action, duration = ARGV
+  raise "Unknown Caffeine command" unless %w[toggle status stop].include?(action)
+  raise "Unexpected duration" if duration && action != "toggle"
   root = ENV["SWITCHBLADE_HOME"]
   config = root.to_s.empty? ? ENV.fetch("HOME") + "/.config/switchblade" : root + "/config"
   File.open(config + "/extensions/caffeine-setup/switchblade.toml", "r") do |lock|
     raise "Setup is already running" unless lock.flock(File::LOCK_EX | File::LOCK_NB)
-    install(config, *ARGV)
+    install(config, url, checksum)
   end
-  puts "Caffeine installed. Reopen Switchblade and type caf."
+  # Preserve the user's first action and return the native command's output.
+  # Pass the optional duration as a single, literal argument.
+  helper = config + "/extensions/caffeine/caffeine"
+  exec(helper, action, *[duration].compact)
 rescue StandardError => e
-  puts "Caffeine setup failed: #{e.message}"
+  puts "Caffeine could not run: #{e.message}"
   exit 1
 end
