@@ -38,3 +38,8 @@ check-ui: all
 
 archive: all
 	python3 archive.py
+
+.PHONY: release-assets
+release-assets: all
+	python3 release.py "$(TAG)"
+	python3 test-release.py

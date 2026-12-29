@@ -2,6 +2,28 @@
 
 Keep your Mac and display awake for a set time or until you stop the session. Type `caf half an hour` in [Switchblade](https://anoma.ly/switchblade/), then select **Caffeinate for 30 Minutes**. Search for `caf` again to see the time remaining or extend the timer.
 
+## Install from GitHub
+
+Requires an Apple silicon Mac running macOS 15 or later with [Switchblade](https://anoma.ly/switchblade/) in `/Applications`. Tested with Switchblade 0.1.9. Open it once before installing.
+
+The command uses the [latest published release](https://github.com/soconnor0919/switchblade-caffeine/releases). If there isn't one yet, use the [source instructions](#install-from-source) below.
+
+```sh
+switchblade ext install github:soconnor0919/switchblade-caffeine
+```
+
+1. Review the Terminal prompt and type `y` to add **Set Up Caffeine**.
+2. Open Switchblade, type `caf` and press Return on **Set Up Caffeine**. Wait for the installation message.
+3. Dismiss and reopen the launcher. Type `caf` to see your current status or `caf hf hr` to preview a 30-minute timer.
+
+If Terminal says `command not found: switchblade`, run `export PATH="/Applications/Switchblade.app/Contents/MacOS:$PATH"` and repeat the command in the same window.
+
+### What setup installs
+
+[Switchblade’s GitHub installer](https://github.com/anomalyco/switchblade/blob/v0.1.9/src/extensions/ext_cli.blood#L427-L498) can fetch a manifest and a WebAssembly module. Caffeine also uses a native sleep helper and an app to handle actions from search. The one-time [setup command](setup.rb) runs with macOS’s built-in Ruby. It downloads the prebuilt package from the same release, checks its SHA-256 against the manifest, and registers a unique local URL scheme. The binaries use ad hoc signatures and have not been notarized by Apple.
+
+The installed extension can run the helper, read status from `127.0.0.1:48671`, open its own action URLs and show notifications. Setup removes itself after installation. If a download fails, run **Set Up Caffeine** again.
+
 ## Install from source
 
 These steps target **Apple silicon Macs running macOS 15 or later**. Install Switchblade in `/Applications` and open it once. You’ll also need Python 3, [Homebrew](https://brew.sh/) and the Xcode Command Line Tools. If `xcode-select -p` fails, run `xcode-select --install` and finish the installation before continuing.
@@ -75,7 +97,9 @@ Time rounds up to the next minute and updates while the results stay open. The t
 
 ## Update or uninstall
 
-To update, stop the current session, run `git pull --ff-only` from the checkout and repeat step 2. If you used the old nine-command version, reassign its shortcuts to **Toggle Caffeine**.
+To update, stop the current session and repeat the [GitHub installation](#install-from-github), including **Set Up Caffeine**. Setup saves the previous installation under `~/.config/switchblade/backups/`.
+
+For a source installation, run `git pull --ff-only` from the checkout and repeat the build and install step. If you used the old nine-command version, reassign its shortcuts to **Toggle Caffeine**.
 
 To uninstall, run **Decaffeinate** or use `~/.config/switchblade/extensions/caffeine/caffeine stop`. Delete the folder `~/.config/switchblade/extensions/caffeine/` and reopen the launcher.
 
@@ -95,6 +119,7 @@ Selected actions use a per-install macOS URL scheme registered to **Caffeine Act
 - `make check-ui` opens an isolated Switchblade dev panel. It routes actions to a test helper with IOKit disabled and tests search results, state changes and live updates on a separate port.
 - `make install` builds and installs locally.
 - `make archive` writes `build/Switchblade-Caffeine.zip`.
+- `make release-assets TAG=v0.1.0` prepares and tests `build/release/switchblade.toml` and `build/release/Caffeine-macos-arm64.zip` locally. Use the intended release tag. Publish both files together on the matching GitHub release. The manifest pins the archive URL and checksum.
 
 ## License
 
